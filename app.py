@@ -22,6 +22,27 @@ def analysis():
     try:
         d=engine.analyse(request.args);return jsonify(d)
     except ValueError as e:return jsonify(error=str(e)),400
+@app.get('/api/order-details/<order_id>')
+def order_details(order_id):
+    # The existing before_request hook permits only the administrator here.
+    # Bearer analytics/MCP credentials cannot access this endpoint.
+    with engine.db() as c:
+        row=c.execute('SELECT id, reference FROM orders WHERE id=?',(order_id,)).fetchone()
+    if row is None:
+        return jsonify(status='unavailable'),404
+    if not order_id.isascii() or not order_id.isdecimal():
+        return jsonify(status='unavailable')
+    try:
+        detail=shopify.order_details(order_id)
+        # Historical CSV ids may not be genuine Shopify ids. Avoid displaying
+        # another customer's address if the Shopify reference does not match.
+        if (detail.get('reference') or detail.get('name') or detail.get('address')) and str(detail.get('reference') or '').strip().lstrip('#') != str(row['reference']).strip().lstrip('#'):
+            return jsonify(status='unavailable')
+        return jsonify(detail)
+    except Exception:
+        # Do not leak customer information, API tokens or Shopify response bodies.
+        return jsonify(status='error'),502
+
 @app.get('/api/status')
 def status():return jsonify(state)
 def run_sync():
